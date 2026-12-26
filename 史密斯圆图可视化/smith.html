@@ -8,6 +8,13 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
 
+  :root {
+    --hi: #5ee7ff;
+    --hi-bg: rgba(94,231,255,0.12);
+    --hi-bg-soft: rgba(94,231,255,0.07);
+    --hi-line: rgba(94,231,255,0.5);
+  }
+
   body {
     background: #0b0e14;
     color: #d7e0f0;
@@ -78,6 +85,25 @@
   }
   .field input:focus { border-color: #4d8fd6; }
 
+  .pt-info {
+    font-size: 11px;
+    color: #7b8fa9;
+    letter-spacing: .5px;
+    margin: -8px 0 10px 2px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pt-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #ffc850;
+    box-shadow: 0 0 6px currentColor;
+    flex-shrink: 0;
+  }
+
   .readout {
     border: 1px solid #1e2839;
     border-radius: 10px;
@@ -98,12 +124,12 @@
     transition: background .15s, box-shadow .15s;
   }
   .readout .item:last-child { border-bottom: none; }
-  .readout .item:hover { background: rgba(94,231,255,0.07); }
+  .readout .item:hover { background: var(--hi-bg-soft); }
   .readout .item.active {
-    background: rgba(94,231,255,0.12);
-    box-shadow: inset 2px 0 0 0 #5ee7ff;
+    background: var(--hi-bg);
+    box-shadow: inset 2px 0 0 0 var(--hi);
   }
-  .readout .item.active b { color: #5ee7ff; }
+  .readout .item.active b { color: var(--hi); }
   .item span { color: #7b8fa9; white-space: nowrap; }
   .item b {
     color: #e8f0ff;
@@ -125,9 +151,9 @@
     transition: .2s;
   }
   .param-tip.active {
-    color: #5ee7ff;
-    border-color: rgba(94,231,255,0.5);
-    background: rgba(94,231,255,0.12);
+    color: var(--hi);
+    border-color: var(--hi-line);
+    background: var(--hi-bg);
   }
 
   /* ---------- 轨迹动画区 ---------- */
@@ -181,6 +207,26 @@
   }
   .anim-tip.warn { color: #ff8a6b; }
 
+  /* ---------- 点管理区 ---------- */
+  .pts-box { margin-bottom: 14px; }
+  .pts-box button {
+    width: 100%;
+    background: #161d2b;
+    border: 1px solid #26344a;
+    color: #a9bcd6;
+    border-radius: 7px;
+    padding: 9px;
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: .15s;
+  }
+  .pts-box button:hover {
+    background: #1d2941;
+    border-color: #3d6ea8;
+    color: #ffc850;
+  }
+
   .hint {
     font-size: 11px;
     line-height: 1.7;
@@ -215,6 +261,11 @@
     <input id="z0" type="number" value="50" step="1" min="1">
   </div>
 
+  <div class="pt-info">
+    <span class="pt-dot" id="pt-dot"></span>
+    <span id="pt-info">活动点 1 / 1</span>
+  </div>
+
   <div class="readout">
     <div class="item" data-param="z"><span>归一化阻抗 z</span><b id="z-norm">1.000 + j0.000</b></div>
     <div class="item" data-param="Z"><span>阻抗 Z</span><b id="z-abs">50.00 + j0.00 Ω</b></div>
@@ -232,20 +283,26 @@
 
   <!-- 轨迹动画按钮 -->
   <div class="anim-box">
-    <div class="anim-title">沿轨迹移动圆点</div>
+    <div class="anim-title">沿轨迹移动活动点</div>
     <div class="anim-btns">
       <button data-mode="r">等电阻圆</button>
       <button data-mode="x">等电抗圆</button>
       <button data-mode="g">等反射系数圆</button>
       <button data-mode="stop" class="stop">停止移动</button>
     </div>
-    <div id="anim-tip" class="anim-tip">点击圆图放置圆点，或点击上方按钮让圆点沿轨迹移动</div>
+    <div id="anim-tip" class="anim-tip">点击圆图添加点，或点击上方按钮让活动点沿轨迹移动</div>
+  </div>
+
+  <!-- 点管理 -->
+  <div class="pts-box">
+    <button id="clear-points">清空所有点（回到中心匹配点）</button>
   </div>
 
   <p class="hint">
-    在圆图内 <b>点击</b> 放置圆点，<b>按住拖动</b> 改变位置；<br>
-    点击右侧任一参数，圆图会以 <b>青色</b> 高亮其几何来源；<br>
-    轨迹动画进行中对应轨迹以 <b>金色</b> 高亮显示。
+    在圆图内 <b>点击空白处</b> 添加新点（不同颜色），<b>点击已有点</b> 选中它，<br>
+    <b>按住拖动</b> 移动当前活动点，<b>右键点中某个点</b> 可将其删除；<br>
+    每个点都连有一条 <b>与点同色的 Γ 向量线</b>（中心 → 点）；<br>
+    点击参数时的辅助线、轨迹高亮，均使用 <b>活动点自身的颜色</b>。
   </p>
 </div>
 
@@ -257,14 +314,28 @@
   const canvas = document.getElementById('chart');
   const ctx = canvas.getContext('2d');
 
-  let W = 0, H = 0, cx = 0, cy = 0, R = 0;   // 画布与圆图几何
-  let Z0 = 50;                                // 特性阻抗
-  const pt = { u: 0, v: 0 };                  // 反射系数 Γ 平面上的点
-  let dragging = false;
-  let hi = null;                              // 当前高亮的参数名
+  let W = 0, H = 0, cx = 0, cy = 0, R = 0;
+  let Z0 = 50;
 
-  const R_GRID = [0.2, 0.5, 1, 2, 5];         // 等电阻圆
-  const X_GRID = [0.2, 0.5, 1, 2, 5];         // 等电抗弧
+  /* 颜色调色板：每个点独立配色 */
+  const PALETTE = [
+    '#ffc850', '#5ee7ff', '#ff6b9d', '#7dff8a',
+    '#c084fc', '#ff9f43', '#4dd0e1', '#f472b6',
+    '#a3e635', '#fb923c', '#38bdf8', '#e879f9',
+    '#facc15', '#34d399', '#f87171', '#818cf8'
+  ];
+  let nextColorIdx = 1;
+
+  const MAX_POINTS = 16;
+  const points = [{ u: 0, v: 0, color: PALETTE[0] }];
+  let active = 0;
+  let pt = points[0];
+
+  let dragging = false;
+  let hi = null;
+
+  const R_GRID = [0.2, 0.5, 1, 2, 5];
+  const X_GRID = [0.2, 0.5, 1, 2, 5];
 
   const COL = {
     disc:    '#111a29',
@@ -272,13 +343,10 @@
     gridHi:  'rgba(90,170,255,0.55)',
     rim:     '#4d6f9e',
     axis:    'rgba(120,160,220,0.45)',
-    label:   'rgba(150,185,230,0.75)',
-    marker:  '#ffc850',
-    hlLine:  'rgba(255,200,80,0.9)',
-    hlGlow:  'rgba(255,200,80,0.16)'
+    label:   'rgba(150,185,230,0.75)'
   };
 
-  /* 参数高亮配色（青色） */
+  /* 参数高亮默认色（会被活动点颜色覆盖） */
   const HC = '#5ee7ff';
   const HG = 'rgba(94,231,255,0.18)';
 
@@ -286,6 +354,8 @@
   const animBtns = document.querySelectorAll('.anim-btns button');
   const paramTipEl = document.getElementById('param-tip');
   const itemEls = document.querySelectorAll('.readout .item');
+  const infoEl = document.getElementById('pt-info');
+  const dotEl = document.getElementById('pt-dot');
 
   /* 轨迹动画状态 */
   const anim = {
@@ -298,7 +368,7 @@
     ang: 0, angDir: 1, lo: 0, hi: 0, rad: 1, cY: 0
   };
 
-  const SPEED = 0.55;   // 轨迹移动角速度 (rad/s)
+  const SPEED = 0.55;
 
   const PARAM_TIPS = {
     z:     '归一化阻抗 z = r + jx —— 圆点位于等电阻圆 r 与等电抗弧 x 的交点',
@@ -312,6 +382,29 @@
     lmax:  'l_max = 旋转角 / 720° · λ —— 沿等 |Γ| 圆从圆点顺时针转到正实轴',
     lmin:  'l_min = 旋转角 / 720° · λ —— 沿等 |Γ| 圆从圆点顺时针转到负实轴'
   };
+
+  /* ==================== 颜色工具 ==================== */
+
+  function hexToRgba(hex, alpha) {
+    const h = hex.replace('#', '');
+    const r = parseInt(h.substring(0, 2), 16);
+    const g = parseInt(h.substring(2, 4), 16);
+    const b = parseInt(h.substring(4, 6), 16);
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+  }
+
+  // 当前活动点的高亮色
+  function hiColor() { return pt.color; }
+  function hiGlow()  { return hexToRgba(pt.color, 0.20); }
+
+  // 同步面板 CSS 变量，使面板高亮跟随活动点颜色
+  function syncHiColor() {
+    const root = document.documentElement.style;
+    root.setProperty('--hi', pt.color);
+    root.setProperty('--hi-bg', hexToRgba(pt.color, 0.12));
+    root.setProperty('--hi-bg-soft', hexToRgba(pt.color, 0.07));
+    root.setProperty('--hi-line', hexToRgba(pt.color, 0.5));
+  }
 
   /* ==================== 布局 ==================== */
   function resize() {
@@ -343,15 +436,17 @@
     ctx.closePath();
   }
 
-  // 用当前 path 画双色描边
+  /* 双色描边：默认使用活动点颜色 */
   function hlStroke(w, glow, color, glowColor) {
+    const c  = color || hiColor();
+    const gc = glowColor || hiGlow();
     if (glow) {
       ctx.lineWidth = w + 5;
-      ctx.strokeStyle = glowColor || HG;
+      ctx.strokeStyle = gc;
       ctx.stroke();
     }
     ctx.lineWidth = w;
-    ctx.strokeStyle = color || HC;
+    ctx.strokeStyle = c;
     ctx.stroke();
   }
 
@@ -365,12 +460,11 @@
     ctx.lineTo(-size, size * 0.45);
     ctx.lineTo(-size, -size * 0.45);
     ctx.closePath();
-    ctx.fillStyle = color || HC;
+    ctx.fillStyle = color || hiColor();
     ctx.fill();
     ctx.restore();
   }
 
-  // 带底色的文字标签
   function labelHi(x, y, text, align) {
     ctx.save();
     ctx.font = '11px ui-monospace, Menlo, Consolas, monospace';
@@ -388,7 +482,7 @@
     ctx.fillStyle = 'rgba(8,12,20,0.85)';
     ctx.fill();
 
-    ctx.fillStyle = HC;
+    ctx.fillStyle = hiColor();
     ctx.fillText(text, x, y + 0.5);
     ctx.restore();
   }
@@ -422,7 +516,7 @@
 
     if (withGlow) {
       ctx.lineWidth = 7;
-      ctx.strokeStyle = glowStyle || COL.hlGlow;
+      ctx.strokeStyle = glowStyle || hiGlow();
       ctx.stroke();
     }
     ctx.lineWidth = width;
@@ -458,29 +552,32 @@
     ctx.restore();
   }
 
-  /* ==================== 绘制：轨迹高亮（金色） ==================== */
+  /* ==================== 绘制：轨迹高亮（活动点自身颜色） ==================== */
 
   function drawHighlight() {
     if (!anim.active) return;
+
+    const line = hexToRgba(pt.color, 0.95);
+    const glow = hexToRgba(pt.color, 0.20);
 
     if (anim.mode === 'r') {
       const c   = anim.r / (anim.r + 1);
       const rad = 1 / (anim.r + 1);
       ctx.beginPath();
       ctx.arc(cx + c * R, cy, rad * R, 0, Math.PI * 2);
-      hlStroke(2.2, true, COL.hlLine, COL.hlGlow);
+      hlStroke(2.2, true, line, glow);
 
     } else if (anim.mode === 'x') {
-      strokeXArc(anim.x, COL.hlLine, 2.2, true, COL.hlGlow);
+      strokeXArc(anim.x, line, 2.2, true, glow);
 
     } else if (anim.mode === 'g') {
       ctx.beginPath();
       ctx.arc(cx, cy, anim.mag * R, 0, Math.PI * 2);
-      hlStroke(2.2, true, COL.hlLine, COL.hlGlow);
+      hlStroke(2.2, true, line, glow);
     }
   }
 
-  /* ==================== 绘制：参数几何高亮（青色） ==================== */
+  /* ==================== 绘制：参数几何高亮（跟随活动点颜色） ==================== */
 
   function drawRHi(r) {
     if (!isFinite(r) || r > 1e5 || r < 0) return;
@@ -493,7 +590,7 @@
 
   function drawXHi(x) {
     if (!isFinite(x) || Math.abs(x) < 1e-4) return;
-    strokeXArc(x, HC, 2.4, true, HG);
+    strokeXArc(x, hiColor(), 2.4, true, hiGlow());
   }
 
   function drawGHi(mag) {
@@ -516,7 +613,6 @@
     drawArrowHead(ex, ey, Math.atan2(ey - cy, ex - cx));
   }
 
-  // 从 0 到 theta 的夹角弧（数学角度制）
   function drawAngleHi(thetaDeg, rArc) {
     const a1 = thetaDeg * Math.PI / 180;
     if (Math.abs(a1) < 0.01) return;
@@ -525,7 +621,6 @@
     hlStroke(2.2, true);
   }
 
-  // 从 Γ 点顺时针旋转 rotDeg 的弧（数学角度制）
   function drawRotArcHi(thetaDeg, rotDeg) {
     if (rotDeg < 0.5) return;
     const rArc = Math.max(30, Math.hypot(pt.u, pt.v) * R * 0.5);
@@ -545,7 +640,7 @@
     const x = cx + u * R, y = cy - v * R;
     ctx.beginPath();
     ctx.arc(x, y, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = HC;
+    ctx.fillStyle = hiColor();
     ctx.fill();
     ctx.lineWidth = 1.6;
     ctx.strokeStyle = '#0b0e14';
@@ -645,32 +740,67 @@
     }
   }
 
-  /* ==================== 绘制：标记点 ==================== */
+  /* ==================== 绘制：所有点（点色 + 同色 Γ 向量线） ==================== */
 
-  function drawMarker() {
-    const mx = cx + pt.u * R;
-    const my = cy - pt.v * R;
+  function drawMarkers() {
+    /* 非活动点：同色 Γ 向量线（先画线） */
+    for (let i = 0; i < points.length; i++) {
+      if (i === active) continue;
+      const p = points[i];
+      const mx = cx + p.u * R, my = cy - p.v * R;
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(mx, my);
+      ctx.strokeStyle = hexToRgba(p.color, 0.28);
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+
+    /* 非活动点：圆点 */
+    for (let i = 0; i < points.length; i++) {
+      if (i === active) continue;
+      const p = points[i];
+      const mx = cx + p.u * R, my = cy - p.v * R;
+
+      ctx.beginPath();
+      ctx.arc(mx, my, 9, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(p.color, 0.12);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(mx, my, 4.8, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(p.color, 0.75);
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = hexToRgba(p.color, 0.95);
+      ctx.stroke();
+    }
+
+    /* 活动点：同色 Γ 向量线 + 光晕 + 圆点 */
+    const mx = cx + pt.u * R, my = cy - pt.v * R;
+    const c = pt.color;
 
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(mx, my);
-    ctx.strokeStyle = 'rgba(255,200,80,0.45)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = hexToRgba(c, 0.65);
+    ctx.lineWidth = 1.8;
     ctx.stroke();
 
     const g = ctx.createRadialGradient(mx, my, 0, mx, my, 18);
-    g.addColorStop(0, 'rgba(255,200,80,0.45)');
-    g.addColorStop(1, 'rgba(255,200,80,0)');
+    g.addColorStop(0, hexToRgba(c, 0.5));
+    g.addColorStop(1, hexToRgba(c, 0));
     ctx.beginPath();
     ctx.arc(mx, my, 18, 0, Math.PI * 2);
     ctx.fillStyle = g;
     ctx.fill();
 
     ctx.beginPath();
-    ctx.arc(mx, my, 5.5, 0, Math.PI * 2);
-    ctx.fillStyle = COL.marker;
+    ctx.arc(mx, my, 6, 0, Math.PI * 2);
+    ctx.fillStyle = c;
     ctx.fill();
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.8;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
   }
@@ -730,8 +860,8 @@
     ctx.fillStyle = 'rgba(200,220,255,0.5)';
     ctx.fill();
 
-    drawParamHighlight();   // 参数几何高亮（青色）
-    drawMarker();           // 圆点始终在最上层
+    drawParamHighlight();
+    drawMarkers();
   }
 
   /* ==================== 数值计算 ==================== */
@@ -797,7 +927,6 @@
     els.y.textContent =
       `${fmt(YR * 1000, 2)} ${sign(YI)} j${fmt(Math.abs(YI) * 1000, 2)} mS`;
 
-    /* 驻波电压最大 / 最小点 */
     if (mag > 1e-5) {
       let th = ((phase % 360) + 360) % 360;
       const lmax = th / 720;
@@ -808,30 +937,75 @@
       els.lmax.textContent = '—';
       els.lmin.textContent = '—';
     }
+
+    infoEl.textContent = `活动点 ${active + 1} / ${points.length}`;
+    dotEl.style.background = pt.color;
+    dotEl.style.color = pt.color;
+
+    syncHiColor();   // 面板高亮颜色跟随活动点
   }
 
-  function gammaFromZ(r, x) {
-    if (!isFinite(r)) return { u: 1, v: 0 };
-    const nr = r - 1, ni = x;
-    const dr = r + 1, di = x;
-    const den = dr * dr + di * di;
-    return {
-      u: (nr * dr + ni * di) / den,
-      v: (ni * dr - nr * di) / den
-    };
-  }
+  /* ==================== 点与坐标工具 ==================== */
 
-  /* ==================== 设置圆点 ==================== */
+  function clampGamma(u, v) {
+    const m = Math.hypot(u, v);
+    if (m > 1) { u /= m; v /= m; }
+    return { u: u, v: v };
+  }
 
   function setPt(u, v, clamp) {
     if (clamp !== false) {
-      const m = Math.hypot(u, v);
-      if (m > 1) { u /= m; v /= m; }
+      const c = clampGamma(u, v);
+      u = c.u; v = c.v;
     }
     pt.u = u;
     pt.v = v;
     draw();
     updateUI();
+  }
+
+  function pointerToGamma(e) {
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    return {
+      u: (px - cx) / R,
+      v: (cy - py) / R,
+      px: px,
+      py: py
+    };
+  }
+
+  function hitTestPixel(px, py) {
+    let best = -1, bestD = 14;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      const d = Math.hypot(cx + p.u * R - px, cy - p.v * R - py);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  function removePoint(i) {
+    if (points.length <= 1) {
+      points[0].u = 0;
+      points[0].v = 0;
+      active = 0;
+      pt = points[0];
+      draw();
+      updateUI();
+      return;
+    }
+    points.splice(i, 1);
+    if (active >= points.length) active = points.length - 1;
+    if (active < 0) active = 0;
+    pt = points[active];
+    draw();
+    updateUI();
+  }
+
+  function pickColor() {
+    return PALETTE[nextColorIdx % PALETTE.length];
   }
 
   /* ==================== 参数高亮交互 ==================== */
@@ -858,13 +1032,13 @@
       const p = it.dataset.param;
       if (!p) return;
 
-      if (hi === p) {           // 再次点击 → 取消高亮
+      if (hi === p) {
         clearParamHi();
         draw();
         return;
       }
 
-      stopAnim();               // 参数高亮与轨迹动画互斥
+      stopAnim();
       hi = p;
       itemEls.forEach(function (x) { x.classList.remove('active'); });
       it.classList.add('active');
@@ -875,32 +1049,51 @@
 
   /* ==================== 画布交互 ==================== */
 
-  function pointerToGamma(e) {
-    const rect = canvas.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    return {
-      u: (px - cx) / R,
-      v: (cy - py) / R
-    };
-  }
-
-  function placeFromEvent(e) {
-    const g = pointerToGamma(e);
-    setPt(g.u, g.v, true);
-  }
-
   canvas.addEventListener('pointerdown', function (e) {
     stopAnim();
+
+    const g = pointerToGamma(e);
+
+    if (e.button === 2) {
+      const i = hitTestPixel(g.px, g.py);
+      if (i >= 0) removePoint(i);
+      e.preventDefault();
+      return;
+    }
+    if (e.button !== 0) return;
+
+    const hit = hitTestPixel(g.px, g.py);
+
+    if (hit >= 0) {
+      active = hit;
+      pt = points[active];
+    } else {
+      if (points.length >= MAX_POINTS) {
+        setTip('最多 ' + MAX_POINTS + ' 个点，右键可删除部分点', true);
+        return;
+      }
+      const c = clampGamma(g.u, g.v);
+      points.push({
+        u: c.u,
+        v: c.v,
+        color: pickColor()
+      });
+      nextColorIdx++;
+      active = points.length - 1;
+      pt = points[active];
+    }
+
     dragging = true;
     try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-    placeFromEvent(e);
+    draw();
+    updateUI();
     e.preventDefault();
   });
 
   canvas.addEventListener('pointermove', function (e) {
     if (!dragging) return;
-    placeFromEvent(e);
+    const g = pointerToGamma(e);
+    setPt(g.u, g.v, true);
     e.preventDefault();
   });
 
@@ -911,6 +1104,7 @@
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
   canvas.addEventListener('lostpointercapture', function () { dragging = false; });
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
   /* ==================== 轨迹动画 ==================== */
 
@@ -919,7 +1113,7 @@
     TIP.classList.toggle('warn', !!warn);
   }
 
-  function clearActive() {
+  function clearActiveBtn() {
     animBtns.forEach(function (b) { b.classList.remove('active'); });
   }
 
@@ -928,7 +1122,7 @@
     anim.raf = 0;
     anim.active = false;
     anim.mode = null;
-    clearActive();
+    clearActiveBtn();
   }
 
   function startAnim(mode) {
@@ -938,8 +1132,6 @@
       return;
     }
     stopAnim();
-
-    // 参数高亮与轨迹动画互斥
     clearParamHi();
 
     const z = getZX();
@@ -1003,14 +1195,14 @@
 
     anim.active = true;
     anim.last = 0;
-    clearActive();
+    clearActiveBtn();
 
     const btn = document.querySelector('.anim-btns button[data-mode="' + mode + '"]');
     if (btn) btn.classList.add('active');
 
-    if (mode === 'r') setTip('沿等电阻圆移动中（r 固定，轨迹已高亮）');
-    else if (mode === 'x') setTip('沿等电抗圆移动中（x 固定，轨迹已高亮）');
-    else setTip('沿等反射系数圆移动中（|Γ| 固定，轨迹已高亮）');
+    if (mode === 'r') setTip('活动点沿等电阻圆移动中（r 固定，轨迹已高亮）');
+    else if (mode === 'x') setTip('活动点沿等电抗圆移动中（x 固定，轨迹已高亮）');
+    else setTip('活动点沿等反射系数圆移动中（|Γ| 固定，轨迹已高亮）');
 
     anim.raf = requestAnimationFrame(tick);
   }
@@ -1055,7 +1247,6 @@
     anim.raf = requestAnimationFrame(tick);
   }
 
-  /* 动画按钮绑定 */
   animBtns.forEach(function (btn) {
     btn.addEventListener('click', function () {
       const mode = btn.dataset.mode;
@@ -1066,6 +1257,20 @@
       }
       startAnim(mode);
     });
+  });
+
+  /* 清空所有点 */
+  document.getElementById('clear-points').addEventListener('click', function () {
+    stopAnim();
+    clearParamHi();
+    points.length = 0;
+    points.push({ u: 0, v: 0, color: PALETTE[0] });
+    nextColorIdx = 1;
+    active = 0;
+    pt = points[0];
+    draw();
+    updateUI();
+    setTip('已清空，保留中心匹配点');
   });
 
   /* Z0 输入 */
