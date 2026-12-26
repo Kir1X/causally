@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交互式史密斯圆图</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+
+  body {
+    background: #0b0e14;
+    color: #d7e0f0;
+    font-family: "SF Mono", Menlo, Consolas, "Microsoft YaHei", monospace;
+    display: flex;
+    overflow: hidden;
+  }
+
+  /* ---------- 画布区 ---------- */
+  #stage {
+    flex: 1;
+    position: relative;
+    min-width: 0;
+  }
+  #chart {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: crosshair;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* ---------- 面板 ---------- */
+  #panel {
+    width: 340px;
+    flex-shrink: 0;
+    background: #0f1420;
+    border-left: 1px solid #1e2839;
+    padding: 18px 18px 24px;
+    overflow-y: auto;
+  }
+  #panel h1 {
+    font-size: 15px;
+    letter-spacing: 1px;
+    margin: 0 0 16px;
+    color: #7fb4ff;
+    font-weight: 600;
+  }
+  #panel h1 .sub {
+    font-size: 11px;
+    color: #4d6f9e;
+    font-weight: 400;
+    margin-left: 6px;
+  }
+
+  .field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 16px;
+    font-size: 12px;
+    color: #8fa5c4;
+  }
+  .field input {
+    width: 92px;
+    background: #161d2b;
+    border: 1px solid #26344a;
+    color: #ffc850;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font: inherit;
+    font-size: 13px;
+    text-align: right;
+    outline: none;
+  }
+  .field input:focus { border-color: #4d8fd6; }
+
+  .readout {
+    border: 1px solid #1e2839;
+    border-radius: 10px;
+    background: #0c111a;
+    padding: 4px 4px;
+    margin-bottom: 12px;
+  }
+  .readout .item {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 8px;
+    border-bottom: 1px solid #18202e;
+    font-size: 12px;
+    cursor: pointer;
+    border-radius: 5px;
+    transition: background .15s, box-shadow .15s;
+  }
+  .readout .item:last-child { border-bottom: none; }
+  .readout .item:hover { background: rgba(94,231,255,0.07); }
+  .readout .item.active {
+    background: rgba(94,231,255,0.12);
+    box-shadow: inset 2px 0 0 0 #5ee7ff;
+  }
+  .readout .item.active b { color: #5ee7ff; }
+  .item span { color: #7b8fa9; white-space: nowrap; }
+  .item b {
+    color: #e8f0ff;
+    font-weight: 500;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .param-tip {
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: #7fb4ff;
+    background: rgba(94,231,255,0.06);
+    border: 1px solid rgba(94,231,255,0.18);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 14px;
+    min-height: 36px;
+    transition: .2s;
+  }
+  .param-tip.active {
+    color: #5ee7ff;
+    border-color: rgba(94,231,255,0.5);
+    background: rgba(94,231,255,0.12);
+  }
+
+  /* ---------- 轨迹动画区 ---------- */
+  .anim-box {
+    border: 1px solid #1e2839;
+    border-radius: 10px;
+    background: #0c111a;
+    padding: 12px;
+    margin-bottom: 14px;
+  }
+  .anim-title {
+    font-size: 11px;
+    color: #7fb4ff;
+    letter-spacing: 1px;
+    margin-bottom: 10px;
+  }
+  .anim-btns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .anim-btns button {
+    background: #161d2b;
+    border: 1px solid #26344a;
+    color: #a9bcd6;
+    border-radius: 7px;
+    padding: 9px 4px;
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: .15s;
+  }
+  .anim-btns button:hover {
+    background: #1d2941;
+    border-color: #3d6ea8;
+    color: #ffc850;
+  }
+  .anim-btns button.active {
+    background: #243a5e;
+    border-color: #ffc850;
+    color: #ffc850;
+    box-shadow: 0 0 0 1px rgba(255,200,80,.25) inset;
+  }
+  .anim-btns button.stop { grid-column: 1 / -1; }
+  .anim-tip {
+    font-size: 11px;
+    color: #5b6f8c;
+    margin-top: 9px;
+    line-height: 1.5;
+    min-height: 16px;
+  }
+  .anim-tip.warn { color: #ff8a6b; }
+
+  .hint {
+    font-size: 11px;
+    line-height: 1.7;
+    color: #5b6f8c;
+    margin: 0;
+  }
+
+  /* ---------- 小屏 ---------- */
+  @media (max-width: 820px) {
+    body { flex-direction: column; }
+    #stage { flex: none; height: 55vh; }
+    #panel {
+      width: 100%;
+      flex: 1;
+      border-left: none;
+      border-top: 1px solid #1e2839;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <canvas id="chart"></canvas>
+</div>
+
+<div id="panel">
+  <h1>史密斯圆图<span class="sub">Smith Chart</span></h1>
+
+  <div class="field">
+    <label for="z0">特性阻抗 Z₀ (Ω)</label>
+    <input id="z0" type="number" value="50" step="1" min="1">
+  </div>
+
+  <div class="readout">
+    <div class="item" data-param="z"><span>归一化阻抗 z</span><b id="z-norm">1.000 + j0.000</b></div>
+    <div class="item" data-param="Z"><span>阻抗 Z</span><b id="z-abs">50.00 + j0.00 Ω</b></div>
+    <div class="item" data-param="gamma"><span>反射系数 Γ</span><b id="gamma">0.000 ∠ 0.0°</b></div>
+    <div class="item" data-param="gmag"><span>|Γ|</span><b id="gmag">0.000</b></div>
+    <div class="item" data-param="phase"><span>Γ 相位</span><b id="phase">0.0°</b></div>
+    <div class="item" data-param="vswr"><span>驻波比 VSWR</span><b id="vswr">1.00</b></div>
+    <div class="item" data-param="rl"><span>回波损耗</span><b id="rl">∞ dB</b></div>
+    <div class="item" data-param="y"><span>导纳 Y</span><b id="y">20.00 + j0.00 mS</b></div>
+    <div class="item" data-param="lmax"><span>电压最大点 l_max</span><b id="lmax">—</b></div>
+    <div class="item" data-param="lmin"><span>电压最小点 l_min</span><b id="lmin">—</b></div>
+  </div>
+
+  <div id="param-tip" class="param-tip">点击上方任意参数，可在圆图上查看其几何含义</div>
+
+  <!-- 轨迹动画按钮 -->
+  <div class="anim-box">
+    <div class="anim-title">沿轨迹移动圆点</div>
+    <div class="anim-btns">
+      <button data-mode="r">等电阻圆</button>
+      <button data-mode="x">等电抗圆</button>
+      <button data-mode="g">等反射系数圆</button>
+      <button data-mode="stop" class="stop">停止移动</button>
+    </div>
+    <div id="anim-tip" class="anim-tip">点击圆图放置圆点，或点击上方按钮让圆点沿轨迹移动</div>
+  </div>
+
+  <p class="hint">
+    在圆图内 <b>点击</b> 放置圆点，<b>按住拖动</b> 改变位置；<br>
+    点击右侧任一参数，圆图会以 <b>青色</b> 高亮其几何来源；<br>
+    轨迹动画进行中对应轨迹以 <b>金色</b> 高亮显示。
+  </p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ==================== 基础状态 ==================== */
+  const canvas = document.getElementById('chart');
+  const ctx = canvas.getContext('2d');
+
+  let W = 0, H = 0, cx = 0, cy = 0, R = 0;   // 画布与圆图几何
+  let Z0 = 50;                                // 特性阻抗
+  const pt = { u: 0, v: 0 };                  // 反射系数 Γ 平面上的点
+  let dragging = false;
+  let hi = null;                              // 当前高亮的参数名
+
+  const R_GRID = [0.2, 0.5, 1, 2, 5];         // 等电阻圆
+  const X_GRID = [0.2, 0.5, 1, 2, 5];         // 等电抗弧
+
+  const COL = {
+    disc:    '#111a29',
+    grid:    'rgba(110,150,205,0.22)',
+    gridHi:  'rgba(90,170,255,0.55)',
+    rim:     '#4d6f9e',
+    axis:    'rgba(120,160,220,0.45)',
+    label:   'rgba(150,185,230,0.75)',
+    marker:  '#ffc850',
+    hlLine:  'rgba(255,200,80,0.9)',
+    hlGlow:  'rgba(255,200,80,0.16)'
+  };
+
+  /* 参数高亮配色（青色） */
+  const HC = '#5ee7ff';
+  const HG = 'rgba(94,231,255,0.18)';
+
+  const TIP = document.getElementById('anim-tip');
+  const animBtns = document.querySelectorAll('.anim-btns button');
+  const paramTipEl = document.getElementById('param-tip');
+  const itemEls = document.querySelectorAll('.readout .item');
+
+  /* 轨迹动画状态 */
+  const anim = {
+    active: false,
+    mode: null,
+    raf: 0,
+    last: 0,
+    r: 0, x: 0, mag: 0,
+    theta: 0, dir: 1,
+    ang: 0, angDir: 1, lo: 0, hi: 0, rad: 1, cY: 0
+  };
+
+  const SPEED = 0.55;   // 轨迹移动角速度 (rad/s)
+
+  const PARAM_TIPS = {
+    z:     '归一化阻抗 z = r + jx —— 圆点位于等电阻圆 r 与等电抗弧 x 的交点',
+    Z:     '阻抗 Z = Z₀·z —— 与归一化阻抗同一交点，数值乘以 Z₀',
+    gamma: '反射系数 Γ —— 从圆图中心指向圆点的向量',
+    gmag:  '|Γ| —— 圆点到中心的距离，等反射系数圆的半径',
+    phase: 'Γ 相位 θ —— 反射系数向量与正实轴的夹角',
+    vswr:  'VSWR = (1+|Γ|)/(1−|Γ|) —— 等 |Γ| 圆与实轴正半轴交点处的 r 读数',
+    rl:    '回波损耗 RL = −20·log₁₀|Γ| —— 由 |Γ| 直接换算',
+    y:     '导纳 Y —— 圆点关于中心的对称点（−Γ，旋转 180°）',
+    lmax:  'l_max = 旋转角 / 720° · λ —— 沿等 |Γ| 圆从圆点顺时针转到正实轴',
+    lmin:  'l_min = 旋转角 / 720° · λ —— 沿等 |Γ| 圆从圆点顺时针转到负实轴'
+  };
+
+  /* ==================== 布局 ==================== */
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return;
+    const dpr = window.devicePixelRatio || 1;
+    W = rect.width;
+    H = rect.height;
+    canvas.width  = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    R  = Math.min(W, H) * 0.44;
+    cx = W / 2;
+    cy = H / 2;
+
+    draw();
+  }
+
+  /* ==================== 通用绘制工具 ==================== */
+
+  function roundRectPath(x, y, w, h, r) {
+    if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  // 用当前 path 画双色描边
+  function hlStroke(w, glow, color, glowColor) {
+    if (glow) {
+      ctx.lineWidth = w + 5;
+      ctx.strokeStyle = glowColor || HG;
+      ctx.stroke();
+    }
+    ctx.lineWidth = w;
+    ctx.strokeStyle = color || HC;
+    ctx.stroke();
+  }
+
+  function drawArrowHead(x, y, ang, color) {
+    const size = 9;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-size, size * 0.45);
+    ctx.lineTo(-size, -size * 0.45);
+    ctx.closePath();
+    ctx.fillStyle = color || HC;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 带底色的文字标签
+  function labelHi(x, y, text, align) {
+    ctx.save();
+    ctx.font = '11px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = align || 'center';
+    ctx.textBaseline = 'middle';
+
+    const w = ctx.measureText(text).width + 12;
+    const h = 18;
+    let bx = x - w / 2;
+    if (align === 'left')  bx = x - 6;
+    if (align === 'right') bx = x - w + 6;
+
+    ctx.beginPath();
+    roundRectPath(bx, y - h / 2, w, h, 5);
+    ctx.fillStyle = 'rgba(8,12,20,0.85)';
+    ctx.fill();
+
+    ctx.fillStyle = HC;
+    ctx.fillText(text, x, y + 0.5);
+    ctx.restore();
+  }
+
+  /* ==================== 绘制：等电抗弧 ==================== */
+
+  function strokeXArc(x, style, width, withGlow, glowStyle) {
+    const centerPx = cx + R;
+    const centerPy = cy - R / x;
+    const radius   = R / Math.abs(x);
+
+    const u = (x * x - 1) / (1 + x * x);
+    const v = (2 * x) / (1 + x * x);
+    const ex = cx + u * R;
+    const ey = cy - v * R;
+
+    let end = Math.atan2(ey - centerPy, ex - centerPx);
+    const start = x > 0 ? Math.PI / 2 : -Math.PI / 2;
+    let ccw;
+
+    if (x > 0) {
+      ccw = false;
+      while (end < start) end += Math.PI * 2;
+    } else {
+      ccw = true;
+      while (end > start) end -= Math.PI * 2;
+    }
+
+    ctx.beginPath();
+    ctx.arc(centerPx, centerPy, radius, start, end, ccw);
+
+    if (withGlow) {
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = glowStyle || COL.hlGlow;
+      ctx.stroke();
+    }
+    ctx.lineWidth = width;
+    ctx.strokeStyle = style;
+    ctx.stroke();
+  }
+
+  function drawXArc(x) {
+    strokeXArc(x, COL.grid, 1, false);
+  }
+
+  function drawLabels() {
+    ctx.save();
+    ctx.font = '11px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = COL.label;
+
+    for (const r of R_GRID) {
+      const u = (r - 1) / (r + 1);
+      ctx.fillText('r=' + r, cx + u * R, cy + 16);
+    }
+
+    const k = 0.85;
+    for (const x of X_GRID) {
+      for (const s of [1, -1]) {
+        const xx = x * s;
+        const u = (xx * xx - 1) / (1 + xx * xx);
+        const v = (2 * xx) / (1 + xx * xx);
+        ctx.fillText('x=' + x, cx + u * k * R, cy - v * k * R);
+      }
+    }
+    ctx.restore();
+  }
+
+  /* ==================== 绘制：轨迹高亮（金色） ==================== */
+
+  function drawHighlight() {
+    if (!anim.active) return;
+
+    if (anim.mode === 'r') {
+      const c   = anim.r / (anim.r + 1);
+      const rad = 1 / (anim.r + 1);
+      ctx.beginPath();
+      ctx.arc(cx + c * R, cy, rad * R, 0, Math.PI * 2);
+      hlStroke(2.2, true, COL.hlLine, COL.hlGlow);
+
+    } else if (anim.mode === 'x') {
+      strokeXArc(anim.x, COL.hlLine, 2.2, true, COL.hlGlow);
+
+    } else if (anim.mode === 'g') {
+      ctx.beginPath();
+      ctx.arc(cx, cy, anim.mag * R, 0, Math.PI * 2);
+      hlStroke(2.2, true, COL.hlLine, COL.hlGlow);
+    }
+  }
+
+  /* ==================== 绘制：参数几何高亮（青色） ==================== */
+
+  function drawRHi(r) {
+    if (!isFinite(r) || r > 1e5 || r < 0) return;
+    const c   = r / (1 + r);
+    const rad = 1 / (1 + r);
+    ctx.beginPath();
+    ctx.arc(cx + c * R, cy, rad * R, 0, Math.PI * 2);
+    hlStroke(2.4, true);
+  }
+
+  function drawXHi(x) {
+    if (!isFinite(x) || Math.abs(x) < 1e-4) return;
+    strokeXArc(x, HC, 2.4, true, HG);
+  }
+
+  function drawGHi(mag) {
+    if (mag < 1e-5) return;
+    ctx.beginPath();
+    ctx.arc(cx, cy, mag * R, 0, Math.PI * 2);
+    hlStroke(2.4, true);
+  }
+
+  function drawVecHi(u, v, dashed) {
+    const ex = cx + u * R, ey = cy - v * R;
+    ctx.save();
+    if (dashed) ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(ex, ey);
+    hlStroke(2.2, true);
+    ctx.restore();
+
+    drawArrowHead(ex, ey, Math.atan2(ey - cy, ex - cx));
+  }
+
+  // 从 0 到 theta 的夹角弧（数学角度制）
+  function drawAngleHi(thetaDeg, rArc) {
+    const a1 = thetaDeg * Math.PI / 180;
+    if (Math.abs(a1) < 0.01) return;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rArc, 0, -a1, a1 > 0);
+    hlStroke(2.2, true);
+  }
+
+  // 从 Γ 点顺时针旋转 rotDeg 的弧（数学角度制）
+  function drawRotArcHi(thetaDeg, rotDeg) {
+    if (rotDeg < 0.5) return;
+    const rArc = Math.max(30, Math.hypot(pt.u, pt.v) * R * 0.5);
+    const aS = thetaDeg * Math.PI / 180;
+    const aE = (thetaDeg - rotDeg) * Math.PI / 180;
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, rArc, -aS, -aE, false);
+    hlStroke(2.2, true);
+
+    const ex = cx + rArc * Math.cos(aE);
+    const ey = cy - rArc * Math.sin(aE);
+    drawArrowHead(ex, ey, Math.PI / 2 - aE);
+  }
+
+  function markPointHi(u, v, label, below) {
+    const x = cx + u * R, y = cy - v * R;
+    ctx.beginPath();
+    ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = HC;
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#0b0e14';
+    ctx.stroke();
+
+    if (label) labelHi(x, y + (below ? 18 : -18), label);
+  }
+
+  function drawParamHighlight() {
+    if (!hi) return;
+
+    const u = pt.u, v = pt.v;
+    const mag = Math.min(1, Math.hypot(u, v));
+    const thetaDeg = Math.atan2(v, u) * 180 / Math.PI;
+    const z = getZX();
+
+    switch (hi) {
+      case 'z':
+      case 'Z': {
+        drawRHi(z.r);
+        drawXHi(z.x);
+        const txt = (hi === 'z')
+          ? `z = ${fmt(z.r, 2)} ${sign(z.x)} j${fmt(Math.abs(z.x), 2)}`
+          : `Z = ${fmt(z.r * Z0, 1)} ${sign(z.x)} j${fmt(Math.abs(z.x) * Z0, 1)} Ω`;
+        labelHi(cx + u * R, cy - v * R - 24, txt);
+        break;
+      }
+
+      case 'gamma': {
+        drawVecHi(u, v, false);
+        labelHi(cx + u * R * 0.55, cy - v * R * 0.55 - 14,
+                `Γ = ${fmt(mag, 3)} ∠ ${thetaDeg.toFixed(1)}°`);
+        break;
+      }
+
+      case 'gmag': {
+        drawGHi(mag);
+        const a = Math.PI / 4;
+        labelHi(cx + mag * R * Math.cos(a), cy - mag * R * Math.sin(a) - 14,
+                `|Γ| = ${fmt(mag, 3)}`);
+        break;
+      }
+
+      case 'phase': {
+        drawGHi(mag);
+        const rArc = Math.max(34, mag * R * 0.5);
+        drawAngleHi(thetaDeg, rArc);
+        const aHalf = thetaDeg * Math.PI / 360;
+        const rLab = rArc + 20;
+        labelHi(cx + rLab * Math.cos(aHalf), cy - rLab * Math.sin(aHalf),
+                `θ = ${thetaDeg.toFixed(1)}°`);
+        break;
+      }
+
+      case 'vswr': {
+        drawGHi(mag);
+        const vswr = (mag >= 0.99995) ? Infinity : (1 + mag) / (1 - mag);
+        markPointHi(mag, 0, `VSWR = ${isFinite(vswr) ? vswr.toFixed(2) : '∞'}`, false);
+        if (mag > 1e-4) markPointHi(-mag, 0, '1/VSWR', true);
+        break;
+      }
+
+      case 'rl': {
+        drawGHi(mag);
+        const rl = (mag < 1e-6) ? Infinity : -20 * Math.log10(mag);
+        labelHi(cx + mag * R * 0.7, cy - mag * R * 0.7 - 14,
+                `RL = ${isFinite(rl) ? rl.toFixed(1) + ' dB' : '∞ dB'}`);
+        break;
+      }
+
+      case 'y': {
+        drawVecHi(-u, -v, true);
+        markPointHi(-u, -v, null);
+        labelHi(cx - u * R, cy + v * R + 20, 'Y（−Γ，旋转 180°）', 'center');
+        break;
+      }
+
+      case 'lmax': {
+        drawGHi(mag);
+        const rot = ((thetaDeg % 360) + 360) % 360;
+        drawRotArcHi(thetaDeg, rot);
+        markPointHi(mag, 0, null);
+        labelHi(cx, cy + R * 0.66,
+                `l_max = ${(rot / 720).toFixed(3)} λ（顺时针 ${rot.toFixed(0)}°）`);
+        break;
+      }
+
+      case 'lmin': {
+        drawGHi(mag);
+        const rot = (((thetaDeg - 180) % 360) + 360) % 360;
+        drawRotArcHi(thetaDeg, rot);
+        markPointHi(-mag, 0, null);
+        labelHi(cx, cy + R * 0.66,
+                `l_min = ${(rot / 720).toFixed(3)} λ（顺时针 ${rot.toFixed(0)}°）`);
+        break;
+      }
+    }
+  }
+
+  /* ==================== 绘制：标记点 ==================== */
+
+  function drawMarker() {
+    const mx = cx + pt.u * R;
+    const my = cy - pt.v * R;
+
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(mx, my);
+    ctx.strokeStyle = 'rgba(255,200,80,0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const g = ctx.createRadialGradient(mx, my, 0, mx, my, 18);
+    g.addColorStop(0, 'rgba(255,200,80,0.45)');
+    g.addColorStop(1, 'rgba(255,200,80,0)');
+    ctx.beginPath();
+    ctx.arc(mx, my, 18, 0, Math.PI * 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(mx, my, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = COL.marker;
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+  }
+
+  /* ==================== 主绘制 ==================== */
+
+  function draw() {
+    if (!W || !H) return;
+    ctx.clearRect(0, 0, W, H);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.fillStyle = COL.disc;
+    ctx.fill();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+
+    for (const r of R_GRID) {
+      const c   = r / (1 + r);
+      const rad = 1 / (1 + r);
+      ctx.beginPath();
+      ctx.arc(cx + c * R, cy, rad * R, 0, Math.PI * 2);
+      ctx.lineWidth   = (r === 1) ? 1.6 : 1;
+      ctx.strokeStyle = (r === 1) ? COL.gridHi : COL.grid;
+      ctx.stroke();
+    }
+
+    for (const x of X_GRID) {
+      drawXArc(x);
+      drawXArc(-x);
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(cx - R, cy);
+    ctx.lineTo(cx + R, cy);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = COL.axis;
+    ctx.stroke();
+
+    drawHighlight();
+
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = COL.rim;
+    ctx.stroke();
+
+    drawLabels();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(200,220,255,0.5)';
+    ctx.fill();
+
+    drawParamHighlight();   // 参数几何高亮（青色）
+    drawMarker();           // 圆点始终在最上层
+  }
+
+  /* ==================== 数值计算 ==================== */
+
+  function sign(v) { return v < 0 ? '−' : '+'; }
+
+  function fmt(v, d) {
+    if (!isFinite(v)) return '∞';
+    if (Math.abs(v) < Math.pow(10, -d) / 2) v = 0;
+    return v.toFixed(d);
+  }
+
+  function getZX() {
+    const u = pt.u, v = pt.v;
+    const D = (1 - u) * (1 - u) + v * v;
+    if (D < 1e-12) return { r: Infinity, x: 0 };
+    return {
+      r: (1 - u * u - v * v) / D,
+      x: (2 * v) / D
+    };
+  }
+
+  const els = {
+    zn:   document.getElementById('z-norm'),
+    za:   document.getElementById('z-abs'),
+    gm:   document.getElementById('gamma'),
+    gmag: document.getElementById('gmag'),
+    ph:   document.getElementById('phase'),
+    vswr: document.getElementById('vswr'),
+    rl:   document.getElementById('rl'),
+    y:    document.getElementById('y'),
+    lmax: document.getElementById('lmax'),
+    lmin: document.getElementById('lmin')
+  };
+
+  function updateUI() {
+    const u = pt.u, v = pt.v;
+    const mag   = Math.min(1, Math.hypot(u, v));
+    const phase = Math.atan2(v, u) * 180 / Math.PI;
+
+    const z = getZX();
+    const r = z.r, x = z.x;
+    const ZR = r * Z0;
+    const ZX = x * Z0;
+
+    els.zn.textContent = `${fmt(r, 3)} ${sign(x)} j${fmt(Math.abs(x), 3)}`;
+    els.za.textContent = `${fmt(ZR, 2)} ${sign(ZX)} j${fmt(Math.abs(ZX), 2)} Ω`;
+    els.gm.textContent = `${fmt(mag, 3)} ∠ ${phase.toFixed(1)}°`;
+    els.gmag.textContent = fmt(mag, 3);
+    els.ph.textContent = phase.toFixed(1) + '°';
+
+    const vswr = (mag >= 0.99995) ? Infinity : (1 + mag) / (1 - mag);
+    els.vswr.textContent = isFinite(vswr) ? vswr.toFixed(2) : '∞';
+
+    const rl = (mag < 1e-6) ? Infinity : -20 * Math.log10(mag);
+    els.rl.textContent = isFinite(rl) ? rl.toFixed(2) + ' dB' : '∞ dB';
+
+    const den = ZR * ZR + ZX * ZX;
+    let YR, YI;
+    if (!isFinite(den) || den === 0 || isNaN(den)) { YR = 0; YI = 0; }
+    else { YR = ZR / den; YI = -ZX / den; }
+
+    els.y.textContent =
+      `${fmt(YR * 1000, 2)} ${sign(YI)} j${fmt(Math.abs(YI) * 1000, 2)} mS`;
+
+    /* 驻波电压最大 / 最小点 */
+    if (mag > 1e-5) {
+      let th = ((phase % 360) + 360) % 360;
+      const lmax = th / 720;
+      const lmin = ((th + 180) % 360) / 720;
+      els.lmax.textContent = lmax.toFixed(3) + ' λ';
+      els.lmin.textContent = lmin.toFixed(3) + ' λ';
+    } else {
+      els.lmax.textContent = '—';
+      els.lmin.textContent = '—';
+    }
+  }
+
+  function gammaFromZ(r, x) {
+    if (!isFinite(r)) return { u: 1, v: 0 };
+    const nr = r - 1, ni = x;
+    const dr = r + 1, di = x;
+    const den = dr * dr + di * di;
+    return {
+      u: (nr * dr + ni * di) / den,
+      v: (ni * dr - nr * di) / den
+    };
+  }
+
+  /* ==================== 设置圆点 ==================== */
+
+  function setPt(u, v, clamp) {
+    if (clamp !== false) {
+      const m = Math.hypot(u, v);
+      if (m > 1) { u /= m; v /= m; }
+    }
+    pt.u = u;
+    pt.v = v;
+    draw();
+    updateUI();
+  }
+
+  /* ==================== 参数高亮交互 ==================== */
+
+  function setParamTip(p) {
+    if (!p) {
+      paramTipEl.textContent = '点击上方任意参数，可在圆图上查看其几何含义';
+      paramTipEl.classList.remove('active');
+    } else {
+      paramTipEl.textContent = PARAM_TIPS[p] || '';
+      paramTipEl.classList.add('active');
+    }
+  }
+
+  function clearParamHi() {
+    if (!hi) return;
+    hi = null;
+    itemEls.forEach(function (x) { x.classList.remove('active'); });
+    setParamTip(null);
+  }
+
+  itemEls.forEach(function (it) {
+    it.addEventListener('click', function () {
+      const p = it.dataset.param;
+      if (!p) return;
+
+      if (hi === p) {           // 再次点击 → 取消高亮
+        clearParamHi();
+        draw();
+        return;
+      }
+
+      stopAnim();               // 参数高亮与轨迹动画互斥
+      hi = p;
+      itemEls.forEach(function (x) { x.classList.remove('active'); });
+      it.classList.add('active');
+      setParamTip(p);
+      draw();
+    });
+  });
+
+  /* ==================== 画布交互 ==================== */
+
+  function pointerToGamma(e) {
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    return {
+      u: (px - cx) / R,
+      v: (cy - py) / R
+    };
+  }
+
+  function placeFromEvent(e) {
+    const g = pointerToGamma(e);
+    setPt(g.u, g.v, true);
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    stopAnim();
+    dragging = true;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    placeFromEvent(e);
+    e.preventDefault();
+  });
+
+  canvas.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    placeFromEvent(e);
+    e.preventDefault();
+  });
+
+  function endDrag(e) {
+    dragging = false;
+    try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+  }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('lostpointercapture', function () { dragging = false; });
+
+  /* ==================== 轨迹动画 ==================== */
+
+  function setTip(msg, warn) {
+    TIP.textContent = msg;
+    TIP.classList.toggle('warn', !!warn);
+  }
+
+  function clearActive() {
+    animBtns.forEach(function (b) { b.classList.remove('active'); });
+  }
+
+  function stopAnim() {
+    if (anim.raf) cancelAnimationFrame(anim.raf);
+    anim.raf = 0;
+    anim.active = false;
+    anim.mode = null;
+    clearActive();
+  }
+
+  function startAnim(mode) {
+    if (anim.active && anim.mode === mode) {
+      stopAnim();
+      setTip('已停止');
+      return;
+    }
+    stopAnim();
+
+    // 参数高亮与轨迹动画互斥
+    clearParamHi();
+
+    const z = getZX();
+    const mag = Math.hypot(pt.u, pt.v);
+
+    if (mode === 'r') {
+      if (!isFinite(z.r) || z.r > 1e5) {
+        setTip('开路点 r=∞ 无法沿等电阻圆移动', true);
+        return;
+      }
+      anim.r = z.r;
+      const c = z.r / (z.r + 1);
+      anim.theta = Math.atan2(pt.v, pt.u - c);
+      anim.dir = 1;
+      anim.mode = 'r';
+
+    } else if (mode === 'x') {
+      if (Math.abs(z.x) < 1e-4) {
+        setTip('实轴上的点 x=0 无法沿等电抗圆移动', true);
+        return;
+      }
+      const x = z.x;
+      anim.x = x;
+      anim.rad = 1 / Math.abs(x);
+      anim.cY  = 1 / x;
+
+      const start = x > 0 ? -Math.PI / 2 : Math.PI / 2;
+
+      const ui = (x * x - 1) / (1 + x * x);
+      const vi = (2 * x) / (1 + x * x);
+      let end = Math.atan2(vi - anim.cY, ui - 1);
+
+      const TWO_PI = Math.PI * 2;
+      if (x > 0) { while (end > start) end -= TWO_PI; }
+      else       { while (end < start) end += TWO_PI; }
+
+      anim.lo = Math.min(start, end);
+      anim.hi = Math.max(start, end);
+
+      let th = Math.atan2(pt.v - anim.cY, pt.u - 1);
+      th = anim.lo + (((th - anim.lo) % TWO_PI) + TWO_PI) % TWO_PI;
+      if (th > anim.hi) th = anim.hi;
+      anim.ang = th;
+
+      const dirToEnd = Math.sign(end - start) || 1;
+      anim.angDir = (Math.abs(th - start) <= Math.abs(th - end))
+        ? dirToEnd : -dirToEnd;
+
+      anim.mode = 'x';
+
+    } else if (mode === 'g') {
+      if (mag < 1e-4) {
+        setTip('匹配点 |Γ|=0 无法沿等反射系数圆移动', true);
+        return;
+      }
+      anim.mag = mag;
+      anim.theta = Math.atan2(pt.v, pt.u);
+      anim.dir = 1;
+      anim.mode = 'g';
+    }
+
+    anim.active = true;
+    anim.last = 0;
+    clearActive();
+
+    const btn = document.querySelector('.anim-btns button[data-mode="' + mode + '"]');
+    if (btn) btn.classList.add('active');
+
+    if (mode === 'r') setTip('沿等电阻圆移动中（r 固定，轨迹已高亮）');
+    else if (mode === 'x') setTip('沿等电抗圆移动中（x 固定，轨迹已高亮）');
+    else setTip('沿等反射系数圆移动中（|Γ| 固定，轨迹已高亮）');
+
+    anim.raf = requestAnimationFrame(tick);
+  }
+
+  function tick(ts) {
+    if (!anim.active) return;
+    if (!anim.last) anim.last = ts;
+
+    let dt = (ts - anim.last) / 1000;
+    anim.last = ts;
+    if (dt > 0.05) dt = 0.05;
+
+    const dTheta = SPEED * dt;
+
+    if (anim.mode === 'r') {
+      anim.theta += dTheta * anim.dir;
+      const c   = anim.r / (anim.r + 1);
+      const rad = 1 / (anim.r + 1);
+      setPt(c + rad * Math.cos(anim.theta), rad * Math.sin(anim.theta));
+
+    } else if (anim.mode === 'g') {
+      anim.theta += dTheta * anim.dir;
+      setPt(anim.mag * Math.cos(anim.theta), anim.mag * Math.sin(anim.theta));
+
+    } else if (anim.mode === 'x') {
+      anim.ang += dTheta * anim.angDir;
+
+      if (anim.angDir > 0 && anim.ang >= anim.hi) {
+        anim.ang = anim.hi;
+        anim.angDir = -1;
+      }
+      if (anim.angDir < 0 && anim.ang <= anim.lo) {
+        anim.ang = anim.lo;
+        anim.angDir = 1;
+      }
+
+      const u = 1 + anim.rad * Math.cos(anim.ang);
+      const v = anim.cY + anim.rad * Math.sin(anim.ang);
+      setPt(u, v);
+    }
+
+    anim.raf = requestAnimationFrame(tick);
+  }
+
+  /* 动画按钮绑定 */
+  animBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const mode = btn.dataset.mode;
+      if (mode === 'stop') {
+        stopAnim();
+        setTip('已停止');
+        return;
+      }
+      startAnim(mode);
+    });
+  });
+
+  /* Z0 输入 */
+  const z0Input = document.getElementById('z0');
+  z0Input.addEventListener('input', function () {
+    const val = parseFloat(z0Input.value);
+    if (isFinite(val) && val > 0) {
+      Z0 = val;
+      updateUI();
+    }
+  });
+
+  /* ==================== 启动 ==================== */
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () { resize(); })
+      .observe(document.getElementById('stage'));
+  }
+  window.addEventListener('resize', resize);
+
+  requestAnimationFrame(function () {
+    resize();
+    updateUI();
+  });
+
+})();
+</script>
+</body>
+</html>
